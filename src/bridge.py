@@ -267,20 +267,52 @@ async def main():
     emit({"type": "result", **result.model_dump(mode="json", by_alias=True)})
 
 
+def failure_label(error):
+    """Describe a failure without exposing prompts, headers or credentials.
+
+    Provider exceptions can carry request payloads and auth headers, so message
+    text stays out. The class, the numeric HTTP status and the upstream error
+    type/code are safe to forward and make API rejections (HTTP 400 for too many
+    images, 429 rate limits, 5xx) distinguishable from a broken installation.
+    """
+    status = getattr(error, "status_code", None)
+    label = type(error).__name__
+    if not isinstance(status, int):
+        return label, None
+    label += f", HTTP {status}"
+    body = getattr(error, "body", None)
+    payload = None
+    if isinstance(body, str) and len(body) <= 100_000:
+        try:
+            payload = json.loads(body)
+        except ValueError:
+            payload = None
+    if isinstance(payload, dict):
+        details = payload.get("error")
+        if not isinstance(details, dict):
+            details = payload
+        parts = [
+            str(details[key])
+            for key in ("type", "code")
+            if isinstance(details.get(key), (str, int)) and str(details.get(key))
+        ]
+        if parts:
+            label += ", " + " ".join(parts)
+    return label, status
+
+
 if __name__ == "__main__":
     try:
         asyncio.run(main())
     except Exception as error:  # noqa: BLE001 - sanitize every exception at the process boundary
-        # Provider/config exceptions can contain headers, credentials and prompts.
-        # Only the class and numeric HTTP status cross the process boundary.
-        status = getattr(error, "status_code", None)
+        label, status = failure_label(error)
+        # "vibe --setup" only helps for local/config failures, not for API replies.
+        advice = "" if status is not None else ". Check the Vibe installation and run vibe --setup."
         emit(
             {
                 "type": "error",
-                "message": "Mistral Vibe bridge failed ("
-                + type(error).__name__
-                + "). Check the Vibe installation and run vibe --setup.",
-                **({"status": status} if isinstance(status, int) else {}),
+                "message": f"Mistral Vibe bridge failed ({label}){advice}",
+                **({"status": status} if status is not None else {}),
             }
         )
         sys.exit(1)
