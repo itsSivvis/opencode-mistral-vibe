@@ -11,9 +11,11 @@ import { offered } from "./src/efforts.js"
 const API_PRICES: Record<string, { input: number; output: number; cache: { read: number; write: number } }> = {
   "mistral-large-4-0": { input: 0.7, output: 2.1, cache: { read: 0.07, write: 0 } },
   "mistral-medium-latest": { input: 1.5, output: 7.5, cache: { read: 0.15, write: 0 } },
+  "mistral-medium-3.5": { input: 1.5, output: 7.5, cache: { read: 0.15, write: 0 } },
   "zai-glm-5-3": { input: 1.4, output: 4.4, cache: { read: 0.14, write: 0 } },
   "zai-glm-5-3-flash": { input: 0.15, output: 0.5, cache: { read: 0.03, write: 0 } },
   "zai-glm-5-3-flash-vibe-free": { input: 0, output: 0, cache: { read: 0, write: 0 } },
+  "deepseek-v4-1-flash-1017": { input: 0.3, output: 1.2, cache: { read: 0.007, write: 0 } },
 }
 
 const apiCost = (modelID: string): Model.Cost[] => {
@@ -28,6 +30,19 @@ const apiCost = (modelID: string): Model.Cost[] => {
   ]
 }
 
+const formatContext = (context: number): string => {
+  if (context > 0 && context % 1_048_576 === 0) return `${context / 1_048_576}M`
+  if (context > 0 && context % 1_024 === 0) return `${context / 1_024}K`
+  return `${context}`
+}
+
+// Vibe can list several ids under one display name (e.g. glm-5.3-flash with 1M
+// context and glm-5.3-flash-vibe-free with 256K). The model picker shows the
+// name, so disambiguate visible duplicates with the context size. Hidden
+// legacy aliases do not count towards the collision.
+const displayName = (model: Catalog["models"][number], counts: Map<string, number>): string =>
+  (counts.get(model.name) ?? 0) > 1 ? `${model.name} (${formatContext(model.context)} ctx)` : model.name
+
 export default Plugin.define({
   id: "opencode.provider.mistral-vibe",
   async setup(ctx) {
@@ -36,11 +51,14 @@ export default Plugin.define({
     const saved = Catalog.safeParse(await ctx.storage.get("catalog"))
     let catalog: Catalog = saved.success ? saved.data : { type: "catalog", version: "", models: [] }
     await ctx.provider.transform((editor) => {
+      const nameCounts = new Map<string, number>()
+      for (const model of catalog.models)
+        if (model.hidden !== true) nameCounts.set(model.name, (nameCounts.get(model.name) ?? 0) + 1)
       editor.add({
         info: { ...Provider.Info.empty(id), name: "Mistral Vibe", package: `aisdk:${PACKAGE}` },
         models: catalog.models.map((model) => ({
           ...Model.Info.default(id, Model.ID.make(model.id)),
-          name: model.name,
+          name: displayName(model, nameCounts),
           enabled: model.hidden !== true,
           limit: { context: model.context, output: model.output },
           capabilities: { tools: true, input: model.images ? ["text", "image"] : ["text"], output: ["text"] },
