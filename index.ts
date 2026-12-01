@@ -38,10 +38,22 @@ const formatContext = (context: number): string => {
 
 // Vibe can list several ids under one display name (e.g. glm-5.3-flash with 1M
 // context and glm-5.3-flash-vibe-free with 256K). The model picker shows the
-// name, so disambiguate visible duplicates with the context size. Hidden
-// legacy aliases do not count towards the collision.
-const displayName = (model: Catalog["models"][number], counts: Map<string, number>): string =>
-  (counts.get(model.name) ?? 0) > 1 ? `${model.name} (${formatContext(model.context)} ctx)` : model.name
+// name, so when visible models share a name but differ in context, append the
+// context size to disambiguate. Pure alias duplicates (same name AND same
+// context) keep the plain name; hidden legacy aliases do not count.
+const ambiguousNames = (models: Catalog["models"]): Set<string> => {
+  const byName = new Map<string, Set<number>>()
+  for (const model of models) {
+    if (model.hidden === true) continue
+    const contexts = byName.get(model.name) ?? new Set<number>()
+    contexts.add(model.context)
+    byName.set(model.name, contexts)
+  }
+  return new Set([...byName].filter(([, contexts]) => contexts.size > 1).map(([name]) => name))
+}
+
+const displayName = (model: Catalog["models"][number], ambiguous: Set<string>): string =>
+  ambiguous.has(model.name) ? `${model.name} (${formatContext(model.context)} ctx)` : model.name
 
 export default Plugin.define({
   id: "opencode.provider.mistral-vibe",
@@ -51,9 +63,7 @@ export default Plugin.define({
     const saved = Catalog.safeParse(await ctx.storage.get("catalog"))
     let catalog: Catalog = saved.success ? saved.data : { type: "catalog", version: "", models: [] }
     await ctx.provider.transform((editor) => {
-      const nameCounts = new Map<string, number>()
-      for (const model of catalog.models)
-        if (model.hidden !== true) nameCounts.set(model.name, (nameCounts.get(model.name) ?? 0) + 1)
+      const ambiguous = ambiguousNames(catalog.models)
       editor.add({
         info: { ...Provider.Info.empty(id), name: "Mistral Vibe", package: `aisdk:${PACKAGE}` },
         models: catalog.models.map((model) => ({
