@@ -48,7 +48,7 @@
     "@opencode/plugin": "2.4.2",
     "@ai-sdk/provider": "4.0.39",
     "@tsconfig/bun": "1.0.12",
-    "@types/bun": "1.4.4",
+    "@types/bun": "1.4.5",
     "@typescript/native": "npm:typescript@7.1.0-beta"
   }
 }
