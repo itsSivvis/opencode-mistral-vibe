@@ -68,7 +68,7 @@ export default Plugin.define({
         info: { ...Provider.Info.empty(id), name: "Mistral Vibe", package: `aisdk:${PACKAGE}` },
         models: catalog.models.map((model) => ({
           ...Model.Info.default(id, Model.ID.make(model.id)),
-          name: displayName(model, nameCounts),
+          name: displayName(model, ambiguous),
           enabled: model.hidden !== true,
           limit: { context: model.context, output: model.output },
           capabilities: { tools: true, input: model.images ? ["text", "image"] : ["text"], output: ["text"] },
